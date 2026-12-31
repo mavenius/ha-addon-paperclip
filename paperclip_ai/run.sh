@@ -51,6 +51,14 @@ if [ -f "$CLAUDE_BACKUP/.claude.json" ]; then
 fi
 chown -R node:node /paperclip
 
+# Secrets set from the ingress login page (e.g. .secrets/azdo_pat) live in
+# persisted storage. Link them into HOME too, so agents can use
+# ~/.secrets/azdo_pat. No backup/sync needed, unlike Claude's login state.
+gosu node mkdir -p -m 700 "$PAPERCLIP_HOME/.secrets"
+if [ ! -e /paperclip/.secrets ] && [ ! -L /paperclip/.secrets ]; then
+  gosu node ln -s "$PAPERCLIP_HOME/.secrets" /paperclip/.secrets
+fi
+
 # Keep the backup in sync with whatever's live at /paperclip/.claude while
 # the server runs, so a `docker exec` login (or a token refresh) gets
 # captured automatically instead of requiring a manual step. Logins from the
@@ -65,16 +73,16 @@ chown -R node:node /paperclip
   done
 ) &
 
-# Claude login page, served through Home Assistant ingress (the add-on's
-# "Open Web UI" button / sidebar panel). ttyd is a web terminal; the only
-# thing it runs is claude_login.sh's fixed menu around `claude auth`, never
-# a shell. Port 7681 isn't published in config.yaml, so it's reachable only
+# Login page (Claude, Azure DevOps PAT), served through Home Assistant
+# ingress (the add-on's "Open Web UI" button / sidebar panel). ttyd is a web
+# terminal; the only thing it runs is claude_login.sh's fixed menu, never a
+# shell. Port 7681 isn't published in config.yaml, so it's reachable only
 # via Supervisor's ingress proxy (which requires a logged-in HA admin) on
 # the internal add-on network. Restarted if it ever exits.
 (
   while true; do
     ttyd --port 7681 --writable \
-      --client-option titleFixed="Claude login" \
+      --client-option titleFixed="Paperclip logins" \
       --client-option disableLeaveAlert=true \
       /claude_login.sh
     sleep 5
