@@ -24,18 +24,12 @@ import termios
 import time
 import tty
 
+from masked_input import ESC_RE, feed, render, winsize
+
 CMD = ["gosu", "node", "env", "HOME=/paperclip", "claude", "auth", "login", *sys.argv[1:]]
 PROMPT = "Paste the code from your browser, then press Enter: "
-KEEP = 4  # trailing characters left unmasked
 QUIET_SECONDS = 1.0
 URL_RE = re.compile(r"https://\S+")
-# Terminal escape sequences: CSI (arrows, colors, bracketed-paste markers),
-# OSC (titles, hyperlinks), and two-character escapes.
-ESC_RE = re.compile(r"\x1b(\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|.)?")
-
-
-def winsize(fd):
-    return fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\0" * 8)
 
 
 def main():
@@ -64,16 +58,6 @@ def main():
         termios.tcsetattr(stdin, termios.TCSADRAIN, saved)
     _, status = os.waitpid(pid, 0)
     sys.exit(os.waitstatus_to_exitcode(status))
-
-
-def render(stdin, stdout, code):
-    cols = int.from_bytes(winsize(stdin)[2:4], sys.byteorder) or 80
-    shown = "*" * max(len(code) - KEEP, 0) + code[-KEEP:] if code else ""
-    count = f"  ({len(code)} characters)" if code else ""
-    room = max(cols - len(PROMPT) - len(count) - 1, 8)
-    if len(shown) > room:
-        shown = "…" + shown[-(room - 1):]
-    os.write(stdout, f"\r\x1b[K{PROMPT}{shown}{count}".encode())
 
 
 def relay(master, stdin, stdout):
@@ -117,28 +101,19 @@ def relay(master, stdin, stdout):
             if state != "prompting":
                 os.write(master, data)
             else:
-                for ch in ESC_RE.sub("", data.decode(errors="ignore")):
-                    if ch in "\r\n":
-                        if code:
-                            os.write(stdout, b"\r\n")
-                            os.write(master, code.encode())
-                            time.sleep(0.3)  # keep Enter separate from the pasted text
-                            os.write(master, b"\r")
-                            state = "sent"
-                            break
-                    elif ch in "\x7f\x08":
-                        code = code[:-1]
-                    elif ch == "\x15":  # Ctrl-U
-                        code = ""
-                    elif ch == "\x03":  # Ctrl-C: hand it to claude and stop prompting
-                        os.write(stdout, b"\r\n")
-                        os.write(master, b"\x03")
-                        state = "sent"
-                        break
-                    elif ch.isprintable() and not ch.isspace():
-                        code += ch
+                code, event = feed(code, data)
+                if event == "enter":
+                    os.write(stdout, b"\r\n")
+                    os.write(master, code.encode())
+                    time.sleep(0.3)  # keep Enter separate from the pasted text
+                    os.write(master, b"\r")
+                    state = "sent"
+                elif event == "cancel":  # hand Ctrl-C to claude and stop prompting
+                    os.write(stdout, b"\r\n")
+                    os.write(master, b"\x03")
+                    state = "sent"
                 if state == "prompting":
-                    render(stdin, stdout, code)
+                    render(stdin, stdout, PROMPT, code)
                 else:
                     os.write(stdout, held)
                     held = b""
@@ -150,7 +125,7 @@ def relay(master, stdin, stdout):
         ):
             state = "prompting"
             os.write(stdout, b"\r\n\x1b[?25h")  # new line, cursor visible
-            render(stdin, stdout, code)
+            render(stdin, stdout, PROMPT, code)
 
     if state == "prompting":
         os.write(stdout, b"\r\n" + held)

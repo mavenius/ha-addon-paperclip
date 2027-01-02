@@ -18,11 +18,11 @@ If you want agents to run on your Claude subscription rather than `anthropic_api
 
 ### From Home Assistant (recommended)
 
-1. On this add-on's **Info** tab, click **Open Web UI** (or enable **Show in sidebar** to get a **Claude Login** panel).
+1. On this add-on's **Info** tab, click **Open Web UI** (or enable **Show in sidebar** to get a **Paperclip Logins** panel).
 2. The page shows a small terminal menu with your current Claude login status. Choose **1** to log in with a subscription.
 3. Open the URL it prints, authorize in your browser, and paste the code back into the terminal.
 
-The login is saved to persistent storage immediately, so it survives restarts and add-on updates. The same page can log out, or log in with an Anthropic Console account instead. It only runs `claude auth` commands: it is not a general shell and doesn't start a Claude session.
+The login is saved to persistent storage immediately, so it survives restarts and add-on updates. The same page can log out, or log in with an Anthropic Console account instead. It only runs `claude auth` commands and manages the Azure DevOps PAT below: it is not a general shell and doesn't start a Claude session.
 
 The add-on's **Configuration** tab is a fixed settings form, so the login can't run there directly; the web UI is the closest place Home Assistant allows. The Paperclip app itself is still on port 3100 (or your `public_url`).
 
@@ -40,6 +40,17 @@ The add-on's **Configuration** tab is a fixed settings form, so the login can't 
 That's it — the login survives add-on updates/reinstalls automatically. Claude's login state lives at `/paperclip/.claude`, which isn't itself part of Supervisor's persisted `/data` volume (see the comment in this repo's `Dockerfile` for why we can't just relocate it there directly), but `run.sh` shadows a copy of it into `$PAPERCLIP_HOME/claude-home` (which *is* persisted) and restores it automatically on every boot. It also re-syncs that backup every 60 seconds while running, so a fresh login or a token refresh gets captured without any manual step.
 
 If Paperclip's UI ever reports "Not logged in" after an update, it most likely means you logged in from a shell less than a minute before the add-on was updated/restarted (missing the sync window). Just log in again. Logins from the web UI save immediately, so they don't have this gap.
+
+## Azure DevOps PAT (optional)
+
+1. In Azure DevOps, go to **User settings > Personal access tokens** and create a token with only the scopes your agents need.
+2. Open the same login page (**Open Web UI**) and choose **4**.
+3. Paste the PAT and press Enter. Only the last 4 characters are shown.
+4. Optionally enter your organization name to test the PAT. A rejected PAT isn't saved.
+
+The PAT is stored as plain text, readable only by the `node` user, at `/data/paperclip/.secrets/azdo_pat`. It survives restarts and updates. Agents can also read it as `~/.secrets/azdo_pat`, and a new PAT is available to them immediately, with no restart. Every agent on this instance runs as `node`, so any of them can read it.
+
+Choose **5** to remove the file. That doesn't revoke the token; do that in Azure DevOps. Home Assistant backups of this add-on include the PAT.
 
 ## Telegram bridge (optional)
 

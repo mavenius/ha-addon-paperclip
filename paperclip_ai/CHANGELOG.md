@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.12
+
+- The login page can now save an Azure DevOps personal access token (PAT),
+  with the same masked prompt as the Claude login. It's stored at
+  `$PAPERCLIP_HOME/.secrets/azdo_pat` (persisted), which agents can also
+  read as `~/.secrets/azdo_pat`. The page can test the PAT against an
+  organization before saving, and can remove it.
+- The sidebar panel is renamed from **Claude Login** to **Paperclip Logins**.
+
 ## 1.0.11
 
 - The Claude Login page now masks the pasted login code with asterisks,
